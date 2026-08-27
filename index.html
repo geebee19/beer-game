@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Beer Game: Bullwhip Effect Simulator</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background-color: #f4f7f6; color: #333; margin: 0; padding: 20px; }
+        .container { max-width: 1000px; margin: auto; background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        h1 { color: #2c3e50; text-align: center; }
+        .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; margin-bottom: 20px; }
+        .card { background: #edf2f7; padding: 15px; border-radius: 8px; border-left: 5px solid #3498db; }
+        .card h3 { margin-top: 0; font-size: 0.9rem; text-transform: uppercase; color: #7f8c8d; }
+        .inventory-val { font-size: 1.5rem; font-weight: bold; }
+        .backlog { color: #e74c3c; font-size: 0.8rem; }
+        
+        .input-section { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; background: #f9f9f9; padding: 20px; border-radius: 8px; margin-bottom: 20px; border: 1px solid #ddd; }
+        .input-group label { display: block; font-size: 0.8rem; margin-bottom: 5px; font-weight: bold; }
+        .input-group input { width: 80%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; }
+        
+        button { width: 100%; padding: 15px; background: #27ae60; color: white; border: none; border-radius: 8px; font-size: 1.1rem; cursor: pointer; transition: 0.2s; }
+        button:hover { background: #219150; }
+        
+        .explanation { background: #fff3cd; border: 1px solid #ffeeba; padding: 15px; border-radius: 8px; margin-top: 20px; display: none; }
+        .chart-container { margin-top: 30px; height: 300px; }
+        table { width: 100%; margin-top: 20px; border-collapse: collapse; font-size: 0.85rem; }
+        th, td { border: 1px solid #ddd; padding: 8px; text-align: center; }
+        th { background: #f2f2f2; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Beer Game Simulation</h1>
+    <p style="text-align: center; color: #666;">Goal: Minimize Total Cost. Lead Time: 2 Weeks.</p>
+
+    <div class="stats-grid" id="dashboard">
+        <!-- Stats populated by JS -->
+    </div>
+
+    <div class="input-section">
+        <div class="input-group">
+            <label>Retailer Order</label>
+            <input type="number" id="order-ret" value="4" min="0">
+        </div>
+        <div class="input-group">
+            <label>Wholesaler Order</label>
+            <input type="number" id="order-who" value="4" min="0">
+        </div>
+        <div class="input-group">
+            <label>Distributor Order</label>
+            <input type="number" id="order-dis" value="4" min="0">
+        </div>
+        <div class="input-group">
+            <label>Factory Production</label>
+            <input type="number" id="order-man" value="4" min="0">
+        </div>
+    </div>
+
+    <button onclick="playTurn()">Submit Week Orders</button>
+
+    <div id="feedback" class="explanation"></div>
+
+    <div class="chart-container">
+        <canvas id="bullwhipChart"></canvas>
+    </div>
+
+    <table id="historyTable">
+        <thead>
+            <tr>
+                <th>Week</th>
+                <th>Consumer Demand</th>
+                <th>Ret. Order</th>
+                <th>Who. Order</th>
+                <th>Dist. Order</th>
+                <th>Fact. Prod.</th>
+                <th>Total Cost</th>
+            </tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+</div>
+
+<script>
+    // Game State
+    let week = 1;
+    let totalCost = 0;
+    
+    let stages = {
+        retailer: { inv: 12, backlog: 0, incomingShipments: [4, 4], incomingOrders: 4 },
+        wholesaler: { inv: 12, backlog: 0, incomingShipments: [4, 4], incomingOrders: 4 },
+        distributor: { inv: 12, backlog: 0, incomingShipments: [4, 4], incomingOrders: 4 },
+        manufacturer: { inv: 12, backlog: 0, incomingShipments: [4, 4], incomingOrders: 4 }
+    };
+
+    let history = {
+        weeks: [],
+        demand: [],
+        retOrders: [],
+        whoOrders: [],
+        disOrders: [],
+        manOrders: []
+    };
+
+    function updateUI() {
+        const dash = document.getElementById('dashboard');
+        dash.innerHTML = `
+            <div class="card"><h3>Retailer</h3><div class="inventory-val">${stages.retailer.inv}</div><div class="backlog">Backlog: ${stages.retailer.backlog}</div><div style="font-size:0.7rem">Customer Demand: ${stages.retailer.incomingOrders}</div></div>
+            <div class="card"><h3>Wholesaler</h3><div class="inventory-val">${stages.wholesaler.inv}</div><div class="backlog">Backlog: ${stages.wholesaler.backlog}</div><div style="font-size:0.7rem">Order from Ret: ${stages.wholesaler.incomingOrders}</div></div>
+            <div class="card"><h3>Distributor</h3><div class="inventory-val">${stages.distributor.inv}</div><div class="backlog">Backlog: ${stages.distributor.backlog}</div><div style="font-size:0.7rem">Order from Who: ${stages.distributor.incomingOrders}</div></div>
+            <div class="card"><h3>Manufacturer</h3><div class="inventory-val">${stages.manufacturer.inv}</div><div class="backlog">Backlog: ${stages.manufacturer.backlog}</div><div style="font-size:0.7rem">Order from Dist: ${stages.manufacturer.incomingOrders}</div></div>
+        `;
+    }
+
+    function playTurn() {
+        // 1. Get user inputs
+        let orders = {
+            retailer: parseInt(document.getElementById('order-ret').value) || 0,
+            wholesaler: parseInt(document.getElementById('order-who').value) || 0,
+            distributor: parseInt(document.getElementById('order-dis').value) || 0,
+            manufacturer: parseInt(document.getElementById('order-man').value) || 0
+        };
+
+        // Save history for chart
+        history.weeks.push("Wk " + week);
+        history.demand.push(stages.retailer.incomingOrders);
+        history.retOrders.push(orders.retailer);
+        history.whoOrders.push(orders.wholesaler);
+        history.disOrders.push(orders.distributor);
+        history.manOrders.push(orders.manufacturer);
+
+        // 2. Process each stage
+        let weekHolding = 0;
+        let weekBacklog = 0;
+
+        const keys = ['retailer', 'wholesaler', 'distributor', 'manufacturer'];
+        
+        keys.forEach(key => {
+            let s = stages[key];
+            
+            // Receive Shipment
+            let arrived = s.incomingShipments.shift() || 0;
+            s.inv += arrived;
+
+            // Fulfill current orders + backlog
+            let totalToFulfill = s.incomingOrders + s.backlog;
+            if (s.inv >= totalToFulfill) {
+                s.inv -= totalToFulfill;
+                s.backlog = 0;
+            } else {
+                s.backlog = totalToFulfill - s.inv;
+                s.inv = 0;
+            }
+
+            // Calculate Costs
+            weekHolding += s.inv * 0.50;
+            weekBacklog += s.backlog * 1.00;
+        });
+
+        totalCost += (weekHolding + weekBacklog);
+
+        // 3. Move Orders Up the Chain (2-week lead time logic)
+        // Retailer's order becomes Wholesaler's incoming order NEXT week
+        // We push the "Shipment" into the pipeline of the stage below
+        
+        stages.retailer.incomingShipments.push(orders.wholesaler); // Simplified: Assume supplier sends what is ordered for this demo
+        stages.wholesaler.incomingShipments.push(orders.distributor);
+        stages.distributor.incomingShipments.push(orders.manufacturer);
+        stages.manufacturer.incomingShipments.push(orders.manufacturer); // Factory production
+
+        // Update Incoming Demand for next week
+        let nextConsumerDemand = Math.floor(Math.random() * 9) + 2; // Random 2-10
+        
+        // Push orders up
+        stages.wholesaler.incomingOrders = orders.retailer;
+        stages.distributor.incomingOrders = orders.wholesaler;
+        stages.manufacturer.incomingOrders = orders.distributor;
+        stages.retailer.incomingOrders = nextConsumerDemand;
+
+        // 4. Analysis / Feedback
+        checkBullwhip(orders);
+
+        // 5. Log to table
+        updateTable(nextConsumerDemand);
+
+        week++;
+        updateUI();
+        updateChart();
+    }
+
+    function checkBullwhip(orders) {
+        let feedback = document.getElementById('feedback');
+        feedback.style.display = "block";
+        
+        let maxOrder = Math.max(orders.retailer, orders.wholesaler, orders.distributor, orders.manufacturer);
+        let minOrder = Math.min(orders.retailer, orders.wholesaler, orders.distributor, orders.manufacturer);
+        
+        if (maxOrder > history.demand[history.demand.length-1] * 2) {
+            feedback.innerHTML = `<strong>Bullwhip Detected!</strong> Your order of ${maxOrder} is much higher than actual demand. This usually happens because you are panicking about a backlog. Remember: Your orders won't arrive for 2 weeks. Ordering more now won't fix today's shortage, it will only create an inventory explosion later!`;
+            feedback.style.background = "#f8d7da";
+        } else {
+            feedback.innerHTML = `<strong>Smooth Operations:</strong> You are keeping orders relatively stable. This minimizes the "whip" effect. Current Total Chain Cost: $${totalCost.toFixed(2)}`;
+            feedback.style.background = "#d4edda";
+        }
+    }
+
+    function updateTable(nextDem) {
+        let table = document.getElementById('historyTable').getElementsByTagName('tbody')[0];
+        let row = table.insertRow(0);
+        row.innerHTML = `<td>${week}</td><td>${history.demand[history.demand.length-1]}</td><td>${history.retOrders[history.retOrders.length-1]}</td><td>${history.whoOrders[history.whoOrders.length-1]}</td><td>${history.disOrders[history.disOrders.length-1]}</td><td>${history.manOrders[history.manOrders.length-1]}</td><td>$${totalCost.toFixed(2)}</td>`;
+    }
+
+    // Charting Logic
+    let ctx = document.getElementById('bullwhipChart').getContext('2d');
+    let chart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: history.weeks,
+            datasets: [
+                { label: 'Consumer Demand', data: history.demand, borderColor: 'black', fill: false, borderDash: [5, 5] },
+                { label: 'Retailer Order', data: history.retOrders, borderColor: 'blue', fill: false },
+                { label: 'Factory Order', data: history.manOrders, borderColor: 'red', fill: false }
+            ]
+        },
+        options: { responsive: true, maintainAspectRatio: false }
+    });
+
+    function updateChart() {
+        chart.data.labels = history.weeks;
+        chart.data.datasets[0].data = history.demand;
+        chart.data.datasets[1].data = history.retOrders;
+        chart.data.datasets[2].data = history.manOrders;
+        chart.update();
+    }
+
+    updateUI();
+</script>
+
+</body>
+</html>
